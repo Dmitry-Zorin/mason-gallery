@@ -139,6 +139,10 @@ export const tauriPlatformService: PlatformService = {
     await menu.popup();
   },
 
+  async copyImage(source: string): Promise<void> {
+    await invoke("copy_image_to_clipboard", { source });
+  },
+
   async deleteFile(path: string): Promise<void> {
     await invoke("delete_to_trash", { path });
   },

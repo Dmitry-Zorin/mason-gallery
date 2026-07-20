@@ -25,6 +25,45 @@ export async function deleteImageAt(index: number): Promise<boolean> {
 }
 
 /**
+ * Copy an image to the system clipboard by source URI. Usable outside React —
+ * both the grid-tile and viewer context menus call it.
+ *
+ * Desktop routes through the native `platform.copyImage` (NSPasteboard via
+ * Rust): the webview Clipboard API is unreliable there — WKWebView only allows
+ * `navigator.clipboard.write` inside a live user gesture, which has expired by
+ * the time a native context-menu action arrives over IPC. Web falls back to
+ * the browser Clipboard API, re-encoding to PNG via a canvas since that's the
+ * only image type `ClipboardItem` accepts.
+ */
+export async function copyImageToClipboard(source: string): Promise<void> {
+  const platform = getPlatform();
+  try {
+    if (platform.copyImage) {
+      await platform.copyImage(source);
+      return;
+    }
+    const res = await fetch(platform.getImageUrl(source));
+    const blob = await res.blob();
+    const bitmap = await createImageBitmap(blob);
+    const canvas = document.createElement("canvas");
+    canvas.width = bitmap.width;
+    canvas.height = bitmap.height;
+    canvas.getContext("2d")?.drawImage(bitmap, 0, 0);
+    bitmap.close();
+    const png = await new Promise<Blob | null>((resolve) =>
+      canvas.toBlob(resolve, "image/png"),
+    );
+    if (png) {
+      await navigator.clipboard.write([
+        new ClipboardItem({ "image/png": png }),
+      ]);
+    }
+  } catch (err) {
+    console.error("Failed to copy image:", err);
+  }
+}
+
+/**
  * Grid-tile delete entry point. Honours the `confirmDelete` setting: when on it
  * routes through the shared confirmation dialog (mounted in HomePage) by
  * stashing the index in the app store; otherwise it deletes immediately.

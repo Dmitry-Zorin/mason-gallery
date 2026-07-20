@@ -49,6 +49,7 @@ pub fn run() {
             }
         }))
         .plugin(tauri_plugin_persisted_scope::init())
+        .plugin(tauri_plugin_clipboard_manager::init())
         .setup(move |app| {
             let allowed_roots: AllowedRoots = Arc::new(RwLock::new(HashSet::new()));
 
@@ -178,6 +179,7 @@ pub fn run() {
             commands::get_image_server_port,
             commands::request_thumbnail,
             commands::cancel_thumbnail,
+            commands::copy_image_to_clipboard,
             archive_commands::scan_archive,
             archive_commands::get_archive_info,
             archive_commands::get_cache_stats,

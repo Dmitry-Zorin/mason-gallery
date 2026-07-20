@@ -22,6 +22,7 @@ import "yet-another-react-lightbox/styles.css";
 import "./ImageViewer.css";
 import { usePlatform } from "@/context/PlatformContext";
 import { useI18n } from "@/i18n";
+import { copyImageToClipboard } from "@/lib/imageActions";
 import { makeShuffleComparator } from "@/lib/shuffle";
 import { useAppStore } from "@/stores/appStore";
 import { useSettingsStore } from "@/stores/settingsStore";
@@ -156,29 +157,8 @@ export default function ImageViewer() {
   const copyImage = useCallback(async () => {
     const img = images[currentIndex];
     if (!img) return;
-    try {
-      const res = await fetch(platform.getImageUrl(img.source));
-      const blob = await res.blob();
-      // The async Clipboard API only accepts image/png, so re-encode via a
-      // canvas — this makes Copy work regardless of the source format.
-      const bitmap = await createImageBitmap(blob);
-      const canvas = document.createElement("canvas");
-      canvas.width = bitmap.width;
-      canvas.height = bitmap.height;
-      canvas.getContext("2d")?.drawImage(bitmap, 0, 0);
-      bitmap.close();
-      const png = await new Promise<Blob | null>((resolve) =>
-        canvas.toBlob(resolve, "image/png"),
-      );
-      if (png) {
-        await navigator.clipboard.write([
-          new ClipboardItem({ "image/png": png }),
-        ]);
-      }
-    } catch (err) {
-      console.error("Failed to copy image:", err);
-    }
-  }, [images, currentIndex, platform]);
+    await copyImageToClipboard(img.source);
+  }, [images, currentIndex]);
 
   const handleKeyDown = useCallback(
     (e: KeyboardEvent) => {

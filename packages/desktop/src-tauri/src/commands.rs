@@ -363,6 +363,51 @@ pub async fn delete_to_trash(path: String) -> Result<(), String> {
     trash::delete(&path).map_err(|e| format!("Failed to delete to trash: {}", e))
 }
 
+/// Copy an image to the system clipboard natively. Goes through NSPasteboard
+/// (via the clipboard-manager plugin) instead of the webview Clipboard API,
+/// which WKWebView restricts to live user gestures — a native context-menu
+/// callback arrives over IPC after the gesture has expired, so the web API
+/// silently rejects the write.
+#[tauri::command]
+pub async fn copy_image_to_clipboard(app: AppHandle, source: String) -> Result<(), String> {
+    use tauri_plugin_clipboard_manager::ClipboardExt;
+
+    let image_svc = app
+        .state::<Arc<crate::services::image_service::ImageService>>()
+        .inner()
+        .clone();
+    let cache_policy = app
+        .state::<SharedPolicy>()
+        .read()
+        .map(|p| p.clone())
+        .unwrap_or_default();
+
+    // Resolves both bare filesystem paths and archive:///path#entry URIs; the
+    // result must stay alive until the read below — the Tempfile variant
+    // (no-cache policy) deletes the file on drop.
+    let resolved = image_svc.resolve_original(&source, &cache_policy).await?;
+    let path = resolved.path().to_path_buf();
+
+    let (rgba, width, height) =
+        tokio::task::spawn_blocking(move || -> Result<(Vec<u8>, u32, u32), String> {
+            let data = fs::read(&path).map_err(|e| format!("Failed to read image: {}", e))?;
+            // load_from_memory applies EXIF orientation, so the copied pixels
+            // match what the viewer shows for rotated photos.
+            let img = image_orientation::load_from_memory(&data)
+                .map_err(|e| format!("Failed to decode image: {}", e))?;
+            let rgba = img.to_rgba8();
+            let (w, h) = rgba.dimensions();
+            Ok((rgba.into_raw(), w, h))
+        })
+        .await
+        .map_err(|e| format!("Decode task panicked: {}", e))??;
+    drop(resolved);
+
+    app.clipboard()
+        .write_image(&tauri::image::Image::new_owned(rgba, width, height))
+        .map_err(|e| format!("Failed to write clipboard: {}", e))
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ImageServerInfo {

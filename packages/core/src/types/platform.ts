@@ -195,6 +195,16 @@ export interface PlatformService {
   showContextMenu?(items: ContextMenuEntry[]): Promise<void>;
 
   /**
+   * Copy the image's pixels to the system clipboard natively. Optional: only
+   * the desktop platform implements it (NSPasteboard via Rust). The webview
+   * Clipboard API can't be relied on there — WKWebView only allows
+   * `navigator.clipboard.write` during a live user gesture, and context-menu
+   * actions arrive over IPC after the gesture has expired. Web callers fall
+   * back to the browser Clipboard API instead.
+   */
+  copyImage?(source: string): Promise<void>;
+
+  /**
    * Translate a thumbnail URI (`mg-thumb:///<sourceHash>/<entryHash>?w=<width>`)
    * into an actual fetchable URL. Returns an empty string on platforms that
    * don't serve thumbnails (web).

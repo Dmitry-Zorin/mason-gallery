@@ -3,7 +3,7 @@ import { usePlatform } from "@/context/PlatformContext";
 import { useThumbnailRequest } from "@/hooks/useThumbnailRequest";
 import { useI18n } from "@/i18n";
 import { archivePathFromSource } from "@/lib/archiveUri";
-import { requestDeleteImageAt } from "@/lib/imageActions";
+import { copyImageToClipboard, requestDeleteImageAt } from "@/lib/imageActions";
 import { useAppStore } from "@/stores/appStore";
 import { useSettingsStore } from "@/stores/settingsStore";
 import { useViewerStore } from "@/stores/viewerStore";
@@ -47,8 +47,9 @@ export default function ImageTile({
 
   // Native right-click menu (desktop only; `showContextMenu` is absent on web,
   // where the browser's default menu is left to show). Locked archives offer
-  // Unlock; loose files offer Reveal + Delete; archive entries offer Reveal of
-  // their containing archive (delete-to-trash doesn't apply inside an archive).
+  // Unlock; loose files offer Reveal + Copy + Delete; archive entries offer
+  // Copy plus Reveal of their containing archive (delete-to-trash doesn't
+  // apply inside an archive).
   const handleContextMenu = (e: React.MouseEvent) => {
     if (!platform.showContextMenu) return;
     const items: ContextMenuEntry[] = [];
@@ -69,12 +70,19 @@ export default function ImageTile({
           action: () => platform.revealFile(target),
         });
       }
+      items.push({
+        label: t.contextMenu.copyImage,
+        action: () => copyImageToClipboard(entry.source),
+      });
       // Deleting an entry inside an archive isn't supported — loose files only.
       if (archivePath === null && platform.capabilities.canDeleteFiles) {
-        items.push({
-          label: t.contextMenu.delete,
-          action: () => requestDeleteImageAt(data.globalIndex),
-        });
+        items.push(
+          { separator: true },
+          {
+            label: t.contextMenu.delete,
+            action: () => requestDeleteImageAt(data.globalIndex),
+          },
+        );
       }
     }
     if (items.length === 0) return;
