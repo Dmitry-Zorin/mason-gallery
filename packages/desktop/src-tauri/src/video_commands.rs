@@ -212,24 +212,18 @@ pub fn expand_video_for_folder_scan(
         all_thumbs.sort_by_key(|t| t.width);
         all_thumbs.dedup_by_key(|t| t.width);
 
-        let width_hint = all_thumbs
-            .iter()
-            .map(|t| t.width)
-            .max()
-            .or(Some(probe.width));
-        let height_hint = all_thumbs
-            .iter()
-            .max_by_key(|t| t.width)
-            .map(|t| t.height)
-            .or(Some(probe.height));
-
         out.push(WImage {
             source: video_service::build_video_uri(video_path, frame.pts),
             // Nest frames "inside" the video file so the folder sidebar groups
             // them under the video, like archive entries group under paths.
             relative_path: format!("{}/{}.jpg", video_relative_path, frame.pts),
-            width: width_hint,
-            height: height_hint,
+            // The probe's real stream geometry — NOT the largest thumbnail's
+            // dimensions. Thumbnail rows are keyed by *requested* width, so a
+            // policy width above the video's own (e.g. 2048 for a 720p file)
+            // stores a row like 2048×720 whose aspect ratio is a lie; sizing
+            // tiles/slides from it crops the grid and misshapes the viewer.
+            width: Some(probe.width),
+            height: Some(probe.height),
             thumbnails: Some(all_thumbs),
             source_id: Some(source_id),
             locked: None,

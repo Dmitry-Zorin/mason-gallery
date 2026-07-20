@@ -457,7 +457,8 @@ pub async fn copy_image_to_clipboard(app: AppHandle, source: String) -> Result<(
 
 /// Copy the resolved original into `folder`, keeping the image's filename and
 /// suffixing " (n)" on collision. `source` accepts the same URIs as the image
-/// server: bare filesystem paths and `archive:///path#entry`. Returns the
+/// server: bare filesystem paths, `archive:///path#entry`, and
+/// `video:///path?ts=<pts>` (saved as `<video-stem>-<pts>.jpg`). Returns the
 /// final destination path.
 #[tauri::command]
 pub async fn save_image_to_folder(
@@ -483,19 +484,31 @@ pub async fn save_image_to_folder(
     // The user-facing filename comes from the URI (entry basename for archive
     // URIs), not from the resolved path — extracted cache files have hashed
     // names. Entry paths are raw in archive URIs (only the archive path part
-    // is percent-encoded), so the basename needs no decoding.
-    let name_source = match source.strip_prefix("archive:///") {
-        Some(rest) => rest
-            .split_once('#')
-            .map(|(_, entry)| entry)
-            .unwrap_or(rest)
-            .to_string(),
-        None => source.strip_prefix("file://").unwrap_or(&source).to_string(),
+    // is percent-encoded), so the basename needs no decoding. Video keyframes
+    // resolve to JPEGs, so they get `<video-stem>-<pts>.jpg` — the raw URI
+    // basename would be garbage like `clip.mp4?ts=123`.
+    let file_name = if let Some(rest) = source.strip_prefix("video:///") {
+        let (video_path, pts) =
+            crate::services::video_service::parse_video_uri_rest(rest)?;
+        let stem = Path::new(&video_path)
+            .file_stem()
+            .map(|s| s.to_string_lossy().to_string())
+            .ok_or_else(|| format!("Cannot determine file name for {}", source))?;
+        format!("{}-{}.jpg", stem, pts)
+    } else {
+        let name_source = match source.strip_prefix("archive:///") {
+            Some(rest) => rest
+                .split_once('#')
+                .map(|(_, entry)| entry)
+                .unwrap_or(rest)
+                .to_string(),
+            None => source.strip_prefix("file://").unwrap_or(&source).to_string(),
+        };
+        Path::new(&name_source)
+            .file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .ok_or_else(|| format!("Cannot determine file name for {}", source))?
     };
-    let file_name = Path::new(&name_source)
-        .file_name()
-        .map(|n| n.to_string_lossy().to_string())
-        .ok_or_else(|| format!("Cannot determine file name for {}", source))?;
 
     // Keep `resolved` alive until the copy completes — the Tempfile variant
     // (no-cache policy) deletes the file on drop.
