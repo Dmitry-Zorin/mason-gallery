@@ -50,6 +50,11 @@ export type TranslationKeys = {
     confirmDelete: string;
     showDeleteToast: string;
     vibrancy: string;
+    saveFolder: string;
+    saveFolderHint: string;
+    saveFolderChoose: string;
+    saveFolderNone: string;
+    saveFolderClear: string;
   };
   viewer: {
     deleteConfirm: string;
@@ -79,6 +84,7 @@ export type TranslationKeys = {
     reveal: string;
     delete: string;
     copyImage: string;
+    saveToFolder: string;
     unlock: string;
   };
   sidebar: {

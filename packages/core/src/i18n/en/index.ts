@@ -50,6 +50,11 @@ const en: TranslationKeys = {
     confirmDelete: "Confirm before delete",
     showDeleteToast: "Show notification after delete",
     vibrancy: "Window vibrancy",
+    saveFolder: "Save-to folder",
+    saveFolderHint: "Destination for the “Save to Folder” context-menu action",
+    saveFolderChoose: "Choose…",
+    saveFolderNone: "Not set",
+    saveFolderClear: "Clear",
   },
   viewer: {
     deleteConfirm: "Move this image to trash?",
@@ -79,6 +84,7 @@ const en: TranslationKeys = {
     reveal: "Reveal in Finder",
     delete: "Delete to Trash",
     copyImage: "Copy Image",
+    saveToFolder: "Save to Folder",
     unlock: "Unlock Archive",
   },
   sidebar: {

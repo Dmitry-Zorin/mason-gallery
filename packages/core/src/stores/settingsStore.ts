@@ -32,6 +32,7 @@ interface SettingsState {
   thumbnailSizes: number[];
   folderThumbnails: FolderThumbnailsMode;
   vibrancy: boolean;
+  saveFolder: string;
   _hydrated: boolean;
 
   setFormats: (formats: string[]) => void;
@@ -52,6 +53,7 @@ interface SettingsState {
   setThumbnailSizes: (sizes: number[]) => void;
   setFolderThumbnails: (mode: FolderThumbnailsMode) => void;
   setVibrancy: (v: boolean) => void;
+  setSaveFolder: (folder: string) => void;
   hydrate: () => Promise<void>;
 }
 
@@ -82,6 +84,7 @@ const DEFAULTS = {
   thumbnailSizes: DEFAULT_THUMBNAIL_SIZES,
   folderThumbnails: "off" as FolderThumbnailsMode,
   vibrancy: true,
+  saveFolder: "",
 };
 
 async function persist(key: string, value: unknown) {
@@ -185,6 +188,10 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
     set({ vibrancy });
     persist("vibrancy", vibrancy);
   },
+  setSaveFolder: (saveFolder) => {
+    set({ saveFolder });
+    persist("saveFolder", saveFolder);
+  },
 
   hydrate: async () => {
     const timeout = new Promise<never>((_, reject) =>
@@ -236,6 +243,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
         folderThumbnails:
           settings.folderThumbnails ?? DEFAULTS.folderThumbnails,
         vibrancy: settings.vibrancy ?? DEFAULTS.vibrancy,
+        saveFolder: settings.saveFolder ?? DEFAULTS.saveFolder,
         _hydrated: true,
       });
     } catch (e) {

@@ -79,6 +79,8 @@ export interface Settings {
   thumbnailSizes: number[];
   folderThumbnails: FolderThumbnailsMode;
   vibrancy: boolean;
+  /** Destination for the "Save to Folder" context-menu action; "" = unset. */
+  saveFolder: string;
 }
 
 export interface ScanParams {
@@ -203,6 +205,14 @@ export interface PlatformService {
    * back to the browser Clipboard API instead.
    */
   copyImage?(source: string): Promise<void>;
+
+  /**
+   * Copy the image's original file into `folder`, keeping its filename and
+   * suffixing " (n)" on collision. Works for loose files and archive entries
+   * alike. Optional: desktop only — callers hide the corresponding UI when
+   * absent.
+   */
+  saveImageToFolder?(source: string, folder: string): Promise<void>;
 
   /**
    * Translate a thumbnail URI (`mg-thumb:///<sourceHash>/<entryHash>?w=<width>`)

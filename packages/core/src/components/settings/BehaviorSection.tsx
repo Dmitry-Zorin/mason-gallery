@@ -1,4 +1,12 @@
-import { FormControlLabel, Switch } from "@mui/material";
+import ClearIcon from "@mui/icons-material/Clear";
+import {
+  Box,
+  Button,
+  FormControlLabel,
+  IconButton,
+  Switch,
+  Typography,
+} from "@mui/material";
 import { usePlatform } from "@/context/PlatformContext";
 import { useI18n } from "@/i18n";
 import { useSettingsStore } from "@/stores/settingsStore";
@@ -14,6 +22,13 @@ export default function BehaviorSection() {
   const setShowDeleteToast = useSettingsStore((s) => s.setShowDeleteToast);
   const vibrancy = useSettingsStore((s) => s.vibrancy);
   const setVibrancy = useSettingsStore((s) => s.setVibrancy);
+  const saveFolder = useSettingsStore((s) => s.saveFolder);
+  const setSaveFolder = useSettingsStore((s) => s.setSaveFolder);
+
+  const chooseSaveFolder = async () => {
+    const picked = await platform.pickFolders();
+    if (picked?.[0]) setSaveFolder(picked[0]);
+  };
 
   return (
     <>
@@ -65,6 +80,37 @@ export default function BehaviorSection() {
           label={t.settings.vibrancy}
           sx={{ mb: 2 }}
         />
+      )}
+
+      {/* Save-to folder — destination for the context menu's "Save to Folder"
+          action (desktop only; the menu item appears once a folder is set). */}
+      {platform.saveImageToFolder && (
+        <Box sx={{ mb: 2 }}>
+          <Typography variant="subtitle2" sx={{ mb: 1 }}>
+            {t.settings.saveFolder}
+          </Typography>
+          <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
+            <Button size="small" variant="outlined" onClick={chooseSaveFolder}>
+              {t.settings.saveFolderChoose}
+            </Button>
+            <Typography
+              variant="caption"
+              color={saveFolder ? "text.secondary" : "text.disabled"}
+              sx={{ flex: 1, wordBreak: "break-all" }}
+            >
+              {saveFolder || t.settings.saveFolderNone}
+            </Typography>
+            {saveFolder && (
+              <IconButton
+                size="small"
+                aria-label={t.settings.saveFolderClear}
+                onClick={() => setSaveFolder("")}
+              >
+                <ClearIcon fontSize="small" />
+              </IconButton>
+            )}
+          </Box>
+        </Box>
       )}
     </>
   );

@@ -143,6 +143,10 @@ export const tauriPlatformService: PlatformService = {
     await invoke("copy_image_to_clipboard", { source });
   },
 
+  async saveImageToFolder(source: string, folder: string): Promise<void> {
+    await invoke("save_image_to_folder", { source, folder });
+  },
+
   async deleteFile(path: string): Promise<void> {
     await invoke("delete_to_trash", { path });
   },

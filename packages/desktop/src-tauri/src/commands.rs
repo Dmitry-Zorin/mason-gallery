@@ -408,6 +408,78 @@ pub async fn copy_image_to_clipboard(app: AppHandle, source: String) -> Result<(
         .map_err(|e| format!("Failed to write clipboard: {}", e))
 }
 
+/// Copy the resolved original into `folder`, keeping the image's filename and
+/// suffixing " (n)" on collision. `source` accepts the same URIs as the image
+/// server: bare filesystem paths and `archive:///path#entry`. Returns the
+/// final destination path.
+#[tauri::command]
+pub async fn save_image_to_folder(
+    app: AppHandle,
+    source: String,
+    folder: String,
+) -> Result<String, String> {
+    let image_svc = app
+        .state::<Arc<crate::services::image_service::ImageService>>()
+        .inner()
+        .clone();
+    let cache_policy = app
+        .state::<SharedPolicy>()
+        .read()
+        .map(|p| p.clone())
+        .unwrap_or_default();
+
+    let dest_dir = PathBuf::from(&folder);
+    if !dest_dir.is_dir() {
+        return Err(format!("Destination folder does not exist: {}", folder));
+    }
+
+    // The user-facing filename comes from the URI (entry basename for archive
+    // URIs), not from the resolved path — extracted cache files have hashed
+    // names. Entry paths are raw in archive URIs (only the archive path part
+    // is percent-encoded), so the basename needs no decoding.
+    let name_source = match source.strip_prefix("archive:///") {
+        Some(rest) => rest
+            .split_once('#')
+            .map(|(_, entry)| entry)
+            .unwrap_or(rest)
+            .to_string(),
+        None => source.strip_prefix("file://").unwrap_or(&source).to_string(),
+    };
+    let file_name = Path::new(&name_source)
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .ok_or_else(|| format!("Cannot determine file name for {}", source))?;
+
+    // Keep `resolved` alive until the copy completes — the Tempfile variant
+    // (no-cache policy) deletes the file on drop.
+    let resolved = image_svc.resolve_original(&source, &cache_policy).await?;
+    let src_path = resolved.path().to_path_buf();
+
+    let target = tokio::task::spawn_blocking(move || -> Result<String, String> {
+        let stem = Path::new(&file_name)
+            .file_stem()
+            .map(|s| s.to_string_lossy().to_string())
+            .unwrap_or_else(|| file_name.clone());
+        let ext = Path::new(&file_name)
+            .extension()
+            .map(|e| format!(".{}", e.to_string_lossy()))
+            .unwrap_or_default();
+        let mut target = dest_dir.join(&file_name);
+        let mut n = 1;
+        while target.exists() {
+            target = dest_dir.join(format!("{} ({}){}", stem, n, ext));
+            n += 1;
+        }
+        fs::copy(&src_path, &target).map_err(|e| format!("Failed to copy image: {}", e))?;
+        Ok(target.to_string_lossy().to_string())
+    })
+    .await
+    .map_err(|e| format!("Copy task panicked: {}", e))??;
+    drop(resolved);
+
+    Ok(target)
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ImageServerInfo {

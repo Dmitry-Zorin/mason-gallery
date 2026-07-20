@@ -22,7 +22,7 @@ import "yet-another-react-lightbox/styles.css";
 import "./ImageViewer.css";
 import { usePlatform } from "@/context/PlatformContext";
 import { useI18n } from "@/i18n";
-import { copyImageToClipboard } from "@/lib/imageActions";
+import { copyImageToClipboard, saveImageToFolder } from "@/lib/imageActions";
 import { makeShuffleComparator } from "@/lib/shuffle";
 import { useAppStore } from "@/stores/appStore";
 import { useSettingsStore } from "@/stores/settingsStore";
@@ -198,6 +198,16 @@ export default function ImageViewer() {
         });
       }
       items.push({ label: t.contextMenu.copyImage, action: () => copyImage() });
+      // Only offered once a destination is configured in Settings → Behavior.
+      if (
+        platform.saveImageToFolder &&
+        useSettingsStore.getState().saveFolder
+      ) {
+        items.push({
+          label: t.contextMenu.saveToFolder,
+          action: () => saveImageToFolder(img.source),
+        });
+      }
       if (platform.capabilities.canDeleteFiles) {
         items.push(
           { separator: true },

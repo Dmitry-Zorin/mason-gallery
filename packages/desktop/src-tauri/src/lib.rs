@@ -180,6 +180,7 @@ pub fn run() {
             commands::request_thumbnail,
             commands::cancel_thumbnail,
             commands::copy_image_to_clipboard,
+            commands::save_image_to_folder,
             archive_commands::scan_archive,
             archive_commands::get_archive_info,
             archive_commands::get_cache_stats,

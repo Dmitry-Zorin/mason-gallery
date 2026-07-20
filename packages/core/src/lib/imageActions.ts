@@ -64,6 +64,23 @@ export async function copyImageToClipboard(source: string): Promise<void> {
 }
 
 /**
+ * Save an image's original file into the folder chosen in settings
+ * (`saveFolder`). No-op when the platform can't save or no folder is
+ * configured — callers hide the menu item in both cases, this guard is just
+ * belt-and-braces. Usable outside React — both context menus call it.
+ */
+export async function saveImageToFolder(source: string): Promise<void> {
+  const platform = getPlatform();
+  const folder = useSettingsStore.getState().saveFolder;
+  if (!platform.saveImageToFolder || !folder) return;
+  try {
+    await platform.saveImageToFolder(source, folder);
+  } catch (err) {
+    console.error("Failed to save image to folder:", err);
+  }
+}
+
+/**
  * Grid-tile delete entry point. Honours the `confirmDelete` setting: when on it
  * routes through the shared confirmation dialog (mounted in HomePage) by
  * stashing the index in the app store; otherwise it deletes immediately.
