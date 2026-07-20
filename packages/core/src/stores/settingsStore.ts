@@ -7,6 +7,7 @@ import type {
   CachePolicy,
   FolderThumbnailsMode,
   PasswordStorageMode,
+  VideoKeyframesMode,
 } from "@/types/platform";
 import {
   DEFAULT_CACHE_POLICY,
@@ -33,6 +34,7 @@ interface SettingsState {
   folderThumbnails: FolderThumbnailsMode;
   vibrancy: boolean;
   saveFolder: string;
+  videoKeyframes: VideoKeyframesMode;
   _hydrated: boolean;
 
   setFormats: (formats: string[]) => void;
@@ -54,6 +56,7 @@ interface SettingsState {
   setFolderThumbnails: (mode: FolderThumbnailsMode) => void;
   setVibrancy: (v: boolean) => void;
   setSaveFolder: (folder: string) => void;
+  setVideoKeyframes: (mode: VideoKeyframesMode) => void;
   hydrate: () => Promise<void>;
 }
 
@@ -85,6 +88,7 @@ const DEFAULTS = {
   folderThumbnails: "off" as FolderThumbnailsMode,
   vibrancy: true,
   saveFolder: "",
+  videoKeyframes: "off" as VideoKeyframesMode,
 };
 
 async function persist(key: string, value: unknown) {
@@ -192,6 +196,10 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
     set({ saveFolder });
     persist("saveFolder", saveFolder);
   },
+  setVideoKeyframes: (videoKeyframes) => {
+    set({ videoKeyframes });
+    persist("videoKeyframes", videoKeyframes);
+  },
 
   hydrate: async () => {
     const timeout = new Promise<never>((_, reject) =>
@@ -244,6 +252,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
           settings.folderThumbnails ?? DEFAULTS.folderThumbnails,
         vibrancy: settings.vibrancy ?? DEFAULTS.vibrancy,
         saveFolder: settings.saveFolder ?? DEFAULTS.saveFolder,
+        videoKeyframes: settings.videoKeyframes ?? DEFAULTS.videoKeyframes,
         _hydrated: true,
       });
     } catch (e) {

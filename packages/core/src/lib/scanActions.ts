@@ -1,4 +1,5 @@
 import { getPlatform } from "@/context/PlatformContext";
+import { isVideoFilePath } from "@/lib/videoUri";
 import { useAppStore } from "@/stores/appStore";
 import { useSettingsStore } from "@/stores/settingsStore";
 import { useViewerStore } from "@/stores/viewerStore";
@@ -31,7 +32,8 @@ export async function startScan(paths: string[], isRescan = false) {
     setDirectoryTree,
     updateFolderCounts,
   } = appState;
-  const { formats, sortMethod, pageSize } = useSettingsStore.getState();
+  const { formats, sortMethod, pageSize, videoKeyframes } =
+    useSettingsStore.getState();
 
   resetAndScan();
 
@@ -48,14 +50,20 @@ export async function startScan(paths: string[], isRescan = false) {
   }
   setFolders(paths);
 
+  const platform = getPlatform();
+
+  // Explicitly opening a video file ("Open With", drag-dropping the file
+  // itself) means "show its keyframes" — expand it even when the folder-scan
+  // setting is off. The setting only gates videos *discovered* inside folders.
   const params: ScanParams = {
     paths,
     formats,
     page_size: pageSize,
     sort_method: sortMethod,
+    video_keyframes:
+      platform.capabilities.canScanVideos &&
+      (videoKeyframes === "on" || paths.some(isVideoFilePath)),
   };
-
-  const platform = getPlatform();
 
   // Fetch directory tree in parallel with image scan
   platform

@@ -138,6 +138,7 @@ export const webPlatformService: PlatformService = {
     canDragDropFolders: true,
     canBrowseArchives: false,
     canUseVibrancy: false,
+    canScanVideos: false,
   },
 
   async scanImages(

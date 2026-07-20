@@ -55,6 +55,9 @@ export type TranslationKeys = {
     saveFolderChoose: string;
     saveFolderNone: string;
     saveFolderClear: string;
+    videoKeyframes: string;
+    videoKeyframesHint: string;
+    videoKeyframesMissing: string;
   };
   viewer: {
     deleteConfirm: string;

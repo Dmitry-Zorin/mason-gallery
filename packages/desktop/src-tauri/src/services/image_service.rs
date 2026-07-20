@@ -47,6 +47,7 @@ impl ImageService {
     ///
     /// Routing:
     /// - `archive:///<path>#<entry>` → extract via `archive_service`, honor policy
+    /// - `video:///<path>?ts=<pts>` → decode that keyframe via ffmpeg, honor policy
     /// - `file://<path>` or bare path → canonicalize, verify allowed-root, return as-is
     pub async fn resolve_original(
         &self,
@@ -55,6 +56,9 @@ impl ImageService {
     ) -> Result<ExtractResult, String> {
         if let Some(rest) = uri.strip_prefix("archive:///") {
             return self.resolve_archive_entry(rest, policy).await;
+        }
+        if let Some(rest) = uri.strip_prefix("video:///") {
+            return self.resolve_video_frame(rest, policy).await;
         }
 
         let raw = uri.strip_prefix("file://").unwrap_or(uri);
@@ -191,6 +195,116 @@ impl ImageService {
                 .map_err(|e| format!("Failed to create tempfile: {}", e))?;
             fs::write(temp.path(), &data)
                 .map_err(|e| format!("Failed to write tempfile: {}", e))?;
+            return Ok(ExtractResult::Tempfile(temp.into_temp_path()));
+        }
+
+        Ok(ExtractResult::FreshPersisted(target))
+    }
+
+    /// Resolve a `video:///<path>?ts=<pts>` URI to a full-resolution keyframe
+    /// JPEG. Mirrors `resolve_archive_entry`: allowed-roots check, cached-row
+    /// fast path, per-entry lock, then a single-frame ffmpeg decode routed
+    /// through the same `CachePolicy` machinery (tempfile for no-cache /
+    /// below-min-size, extracted cache + LRU accounting otherwise).
+    async fn resolve_video_frame(
+        &self,
+        rest: &str,
+        policy: &CachePolicy,
+    ) -> Result<ExtractResult, String> {
+        let (video_path, pts) = crate::services::video_service::parse_video_uri_rest(rest)?;
+
+        let canonical = fs::canonicalize(&video_path)
+            .map_err(|e| format!("Failed to canonicalize path: {}", e))?;
+        let allowed = {
+            let roots = self
+                .allowed_roots
+                .read()
+                .map_err(|e| format!("allowed_roots lock: {}", e))?;
+            roots.iter().any(|root| canonical.starts_with(root))
+        };
+        if !allowed {
+            return Err("Forbidden: path outside allowed roots".to_string());
+        }
+
+        let source = self.source_svc.open_or_create_video(&video_path, None)?;
+        let source_hash = source.content_hash.clone();
+        let source_id = source.id;
+        let entry_path = crate::services::video_service::keyframe_entry_path(pts);
+        let entry_hash = compute_entry_hash(&entry_path);
+
+        // Fast path: cached extraction still on disk (mutations stay behind
+        // the lock, same as the archive flow).
+        if let Some(rec) = self.db.get_extracted(source_id, &entry_path)? {
+            let p = PathBuf::from(&rec.extract_path);
+            if p.exists() {
+                let _ = self.db.touch_extracted(source_id, &entry_path);
+                return Ok(ExtractResult::Cached(p));
+            }
+        }
+
+        let _guard = acquire_entry_lock(&self.extract_locks, &source_hash, &entry_hash).await;
+
+        if let Some(rec) = self.db.get_extracted(source_id, &entry_path)? {
+            let p = PathBuf::from(&rec.extract_path);
+            if p.exists() {
+                let _ = self.db.touch_extracted(source_id, &entry_path);
+                return Ok(ExtractResult::Cached(p));
+            }
+            let _ = self.db.delete_extracted(source_id, &entry_path);
+        }
+
+        // The URI carries pts in stream time-base units; ffmpeg's `-ss` wants
+        // seconds, so probe the time base (header read only — cheap).
+        let time_base =
+            crate::services::video_service::probe_time_base(Path::new(&video_path))?;
+
+        // Always decode into a tempfile first: the persist/no-persist decision
+        // needs the encoded size (minFileSize), which is only known afterward.
+        let temp = tempfile::Builder::new()
+            .prefix("mg-img-")
+            .suffix(".jpg")
+            .tempfile()
+            .map_err(|e| format!("Failed to create tempfile: {}", e))?;
+        crate::services::video_service::extract_single_frame(
+            Path::new(&video_path),
+            pts,
+            time_base,
+            temp.path(),
+        )?;
+        let byte_len = fs::metadata(temp.path()).map(|m| m.len() as i64).unwrap_or(0);
+
+        let below_min = policy
+            .extracted
+            .min_file_size
+            .map(|m| byte_len < m)
+            .unwrap_or(false);
+        let use_tempfile = matches!(policy.extracted.mode, ExtractedMode::NoCache) || below_min;
+        if use_tempfile {
+            return Ok(ExtractResult::Tempfile(temp.into_temp_path()));
+        }
+
+        let target = extracted_target_path(&self.cache_dir, &source_hash, &entry_hash, "jpg");
+        ensure_parent_dir(&target)?;
+        // Copy (not rename) — the tempdir may be on another filesystem, and
+        // keeping `temp` alive lets us fall back to it if LRU eviction below
+        // immediately claims the freshly persisted file.
+        fs::copy(temp.path(), &target)
+            .map_err(|e| format!("Failed to persist extracted frame: {}", e))?;
+
+        let target_str = target.to_string_lossy().to_string();
+        self.db
+            .insert_extracted(source_id, &entry_path, &target_str, byte_len)?;
+
+        if matches!(policy.extracted.mode, ExtractedMode::LruCapped) {
+            if let Some(max) = policy.extracted.max_size_per_source {
+                self.enforce_lru_cap(source_id, max)?;
+            }
+        }
+        self.refresh_extracted_size(source_id)?;
+
+        // Single frame larger than the per-source cap → it was just evicted;
+        // serve the still-alive tempfile instead of a missing path.
+        if !target.exists() {
             return Ok(ExtractResult::Tempfile(temp.into_temp_path()));
         }
 

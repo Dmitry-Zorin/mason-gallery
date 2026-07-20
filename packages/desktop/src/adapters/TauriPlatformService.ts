@@ -14,6 +14,8 @@ import type {
   Settings,
   SourceOverride,
   Thumbnail,
+  VideoKeyframesMode,
+  VideoSupportInfo,
 } from "@mason-gallery/core";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -64,6 +66,7 @@ export const tauriPlatformService: PlatformService = {
     canDragDropFolders: true,
     canBrowseArchives: true,
     canUseVibrancy: isMac,
+    canScanVideos: true,
   },
 
   async scanImages(
@@ -147,6 +150,10 @@ export const tauriPlatformService: PlatformService = {
     await invoke("save_image_to_folder", { source, folder });
   },
 
+  async checkVideoSupport(): Promise<VideoSupportInfo> {
+    return invoke<VideoSupportInfo>("check_video_support");
+  },
+
   async deleteFile(path: string): Promise<void> {
     await invoke("delete_to_trash", { path });
   },
@@ -202,6 +209,9 @@ export const tauriPlatformService: PlatformService = {
     const folderThumbnails =
       await store.get<FolderThumbnailsMode>("folderThumbnails");
     const vibrancy = await store.get<boolean>("vibrancy");
+    const saveFolder = await store.get<string>("saveFolder");
+    const videoKeyframes =
+      await store.get<VideoKeyframesMode>("videoKeyframes");
 
     return {
       ...(formats != null && { formats }),
@@ -220,6 +230,8 @@ export const tauriPlatformService: PlatformService = {
       ...(thumbnailSizes != null && { thumbnailSizes }),
       ...(folderThumbnails != null && { folderThumbnails }),
       ...(vibrancy != null && { vibrancy }),
+      ...(saveFolder != null && { saveFolder }),
+      ...(videoKeyframes != null && { videoKeyframes }),
     };
   },
 

@@ -62,6 +62,15 @@ export const DEFAULT_CACHE_POLICY: CachePolicy = {
 
 export type FolderThumbnailsMode = "off" | "lazy";
 
+/** Inline-expand video files into their keyframes during scans. Off by
+ * default so a Movies folder doesn't explode into thousands of tiles. */
+export type VideoKeyframesMode = "off" | "on";
+
+export interface VideoSupportInfo {
+  available: boolean;
+  version?: string;
+}
+
 export interface Settings {
   formats: string[];
   sortMethod: SortMethod;
@@ -81,6 +90,7 @@ export interface Settings {
   vibrancy: boolean;
   /** Destination for the "Save to Folder" context-menu action; "" = unset. */
   saveFolder: string;
+  videoKeyframes: VideoKeyframesMode;
 }
 
 export interface ScanParams {
@@ -88,6 +98,8 @@ export interface ScanParams {
   formats: string[];
   page_size: number;
   sort_method: SortMethod;
+  /** Inline-expand videos into keyframe entries (desktop, ffmpeg required). */
+  video_keyframes?: boolean;
 }
 
 export interface ImageBatch {
@@ -119,6 +131,10 @@ export interface PlatformCapabilities {
   canBrowseArchives: boolean;
   /** Native window vibrancy (frosted glass) — macOS desktop only. */
   canUseVibrancy: boolean;
+  /** Video-keyframe scanning (ffmpeg-backed) — desktop only. Whether ffmpeg
+   * is actually installed is a runtime question answered by
+   * `checkVideoSupport`; without it the backend silently skips videos. */
+  canScanVideos: boolean;
 }
 
 export type PasswordStorageMode = "none" | "plaintext";
@@ -134,7 +150,7 @@ export interface ArchiveInfo {
 
 export interface CacheStats {
   id: number;
-  kind: "archive" | "folder";
+  kind: "archive" | "folder" | "video";
   originPath: string;
   identitySegment: string;
   entryCount: number | null;
@@ -156,7 +172,7 @@ export interface ScanArchiveParams {
 export interface MigrationCandidate {
   sourceId: number;
   oldPath: string;
-  kind: "archive" | "folder";
+  kind: "archive" | "folder" | "video";
   matchScore: number;
 }
 
@@ -262,6 +278,13 @@ export interface PlatformService {
     sourceId: number,
     override: SourceOverride | null,
   ): Promise<void>;
+
+  /**
+   * Probe whether ffmpeg/ffprobe are installed and video-keyframe scanning
+   * can actually run. Optional: desktop only. The settings UI uses this to
+   * show an install hint next to the video-keyframes toggle.
+   */
+  checkVideoSupport?(): Promise<VideoSupportInfo>;
 
   /**
    * Request on-demand thumbnail generation for a folder entry. Returns

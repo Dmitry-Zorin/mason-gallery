@@ -7,6 +7,7 @@ import {
   Switch,
   Typography,
 } from "@mui/material";
+import { useEffect, useState } from "react";
 import { usePlatform } from "@/context/PlatformContext";
 import { useI18n } from "@/i18n";
 import { useSettingsStore } from "@/stores/settingsStore";
@@ -24,6 +25,20 @@ export default function BehaviorSection() {
   const setVibrancy = useSettingsStore((s) => s.setVibrancy);
   const saveFolder = useSettingsStore((s) => s.saveFolder);
   const setSaveFolder = useSettingsStore((s) => s.setSaveFolder);
+  const videoKeyframes = useSettingsStore((s) => s.videoKeyframes);
+  const setVideoKeyframes = useSettingsStore((s) => s.setVideoKeyframes);
+
+  // null = probe pending; the toggle is disabled (with an install hint) when
+  // ffmpeg isn't found, since the backend would skip videos anyway.
+  const [ffmpegAvailable, setFfmpegAvailable] = useState<boolean | null>(null);
+  const canScanVideos = platform.capabilities.canScanVideos;
+  useEffect(() => {
+    if (!canScanVideos || !platform.checkVideoSupport) return;
+    platform
+      .checkVideoSupport()
+      .then((info) => setFfmpegAvailable(info.available))
+      .catch(() => setFfmpegAvailable(false));
+  }, [canScanVideos, platform]);
 
   const chooseSaveFolder = async () => {
     const picked = await platform.pickFolders();
@@ -80,6 +95,37 @@ export default function BehaviorSection() {
           label={t.settings.vibrancy}
           sx={{ mb: 2 }}
         />
+      )}
+
+      {/* Video keyframes — inline-expand videos into their I-frames during
+          folder scans (desktop only; needs ffmpeg on the machine). */}
+      {canScanVideos && (
+        <Box sx={{ mb: 2 }}>
+          <FormControlLabel
+            control={
+              <Switch
+                checked={videoKeyframes === "on"}
+                disabled={ffmpegAvailable === false}
+                onChange={(e) =>
+                  setVideoKeyframes(e.target.checked ? "on" : "off")
+                }
+              />
+            }
+            label={t.settings.videoKeyframes}
+          />
+          <Typography
+            variant="caption"
+            display="block"
+            color={
+              ffmpegAvailable === false ? "warning.main" : "text.secondary"
+            }
+            sx={{ ml: 4 }}
+          >
+            {ffmpegAvailable === false
+              ? t.settings.videoKeyframesMissing
+              : t.settings.videoKeyframesHint}
+          </Typography>
+        </Box>
       )}
 
       {/* Save-to folder — destination for the context menu's "Save to Folder"

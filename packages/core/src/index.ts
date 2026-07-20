@@ -64,6 +64,8 @@ export type {
   SourceOverride,
   ThumbnailPolicy,
   ThumbRetain,
+  VideoKeyframesMode,
+  VideoSupportInfo,
 } from "./types/platform";
 // Types
 export {

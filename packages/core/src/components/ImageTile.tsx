@@ -8,6 +8,7 @@ import {
   requestDeleteImageAt,
   saveImageToFolder,
 } from "@/lib/imageActions";
+import { videoPathFromSource } from "@/lib/videoUri";
 import { useAppStore } from "@/stores/appStore";
 import { useSettingsStore } from "@/stores/settingsStore";
 import { useViewerStore } from "@/stores/viewerStore";
@@ -51,13 +52,15 @@ export default function ImageTile({
 
   // Native right-click menu (desktop only; `showContextMenu` is absent on web,
   // where the browser's default menu is left to show). Locked archives offer
-  // Unlock; loose files offer Reveal + Copy + Save + Delete; archive entries
-  // offer Copy + Save plus Reveal of their containing archive (delete-to-trash
-  // doesn't apply inside an archive).
+  // Unlock; loose files offer Reveal + Copy + Save + Delete; archive and video
+  // entries offer Copy + Save plus Reveal of their container (delete-to-trash
+  // doesn't apply inside an archive or to a single keyframe).
   const handleContextMenu = (e: React.MouseEvent) => {
     if (!platform.showContextMenu) return;
     const items: ContextMenuEntry[] = [];
     const archivePath = archivePathFromSource(entry.source);
+    const videoPath = videoPathFromSource(entry.source);
+    const containerPath = archivePath ?? videoPath;
     if (entry.locked) {
       if (archivePath) {
         items.push({
@@ -68,7 +71,7 @@ export default function ImageTile({
       }
     } else {
       if (platform.capabilities.canRevealFile) {
-        const target = archivePath ?? entry.source;
+        const target = containerPath ?? entry.source;
         items.push({
           label: t.contextMenu.reveal,
           action: () => platform.revealFile(target),
@@ -88,8 +91,9 @@ export default function ImageTile({
           action: () => saveImageToFolder(entry.source),
         });
       }
-      // Deleting an entry inside an archive isn't supported — loose files only.
-      if (archivePath === null && platform.capabilities.canDeleteFiles) {
+      // Deleting an entry inside an archive or a single video keyframe isn't
+      // supported — loose files only.
+      if (containerPath === null && platform.capabilities.canDeleteFiles) {
         items.push(
           { separator: true },
           {
@@ -104,10 +108,14 @@ export default function ImageTile({
     void platform.showContextMenu(items);
   };
 
+  // Video keyframes are gated out like archive entries: their thumbnails come
+  // from the scan pipeline, and their entry paths aren't folder-relative files
+  // the lazy worker could read.
   const hookEnabled =
     folderThumbnails === "lazy" &&
     !entry.locked &&
     entry.sourceId !== undefined &&
+    videoPathFromSource(entry.source) === null &&
     !(entry.thumbnails && entry.thumbnails.length > 0);
 
   const tileRef = useThumbnailRequest(entry, hookEnabled);

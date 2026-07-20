@@ -75,6 +75,8 @@ impl Database {
     }
 
     fn initialize_tables(conn: &Connection) -> Result<(), String> {
+        Self::migrate_sources_kind_check(conn)?;
+
         conn.execute_batch(
             "CREATE TABLE IF NOT EXISTS schema_meta (
                 version INTEGER PRIMARY KEY
@@ -82,7 +84,7 @@ impl Database {
 
             CREATE TABLE IF NOT EXISTS sources (
                 id                    INTEGER PRIMARY KEY,
-                kind                  TEXT    NOT NULL CHECK(kind IN ('archive','folder')),
+                kind                  TEXT    NOT NULL CHECK(kind IN ('archive','folder','video')),
                 origin_path           TEXT    UNIQUE NOT NULL,
                 identity_segment      TEXT    NOT NULL,
                 size_hint             INTEGER,
@@ -139,6 +141,63 @@ impl Database {
         )
         .map_err(|e| format!("Failed to set schema version: {}", e))?;
 
+        Ok(())
+    }
+
+    /// Widen the `sources.kind` CHECK constraint to accept `'video'` on
+    /// databases created before video sources existed. SQLite can't alter a
+    /// CHECK in place, so this is the standard table rebuild: copy into a new
+    /// table with the widened constraint, drop, rename. Purely additive — all
+    /// rows and the cascade references from `thumbnails`/`extracted` survive
+    /// (`ALTER TABLE ... RENAME TO` rewrites their FK clauses).
+    fn migrate_sources_kind_check(conn: &Connection) -> Result<(), String> {
+        let old_check: Option<String> = conn
+            .query_row(
+                "SELECT sql FROM sqlite_master WHERE type='table' AND name='sources'",
+                [],
+                |row| row.get(0),
+            )
+            .map(Some)
+            .or_else(|e| match e {
+                rusqlite::Error::QueryReturnedNoRows => Ok(None),
+                other => Err(format!("Failed to probe sources schema: {}", other)),
+            })?;
+        let Some(sql) = old_check else {
+            return Ok(()); // Fresh install — table doesn't exist yet.
+        };
+        if sql.contains("'video'") {
+            return Ok(()); // Already widened.
+        }
+
+        conn.execute_batch(
+            "PRAGMA foreign_keys=OFF;
+            BEGIN;
+            CREATE TABLE sources_new (
+                id                    INTEGER PRIMARY KEY,
+                kind                  TEXT    NOT NULL CHECK(kind IN ('archive','folder','video')),
+                origin_path           TEXT    UNIQUE NOT NULL,
+                identity_segment      TEXT    NOT NULL,
+                size_hint             INTEGER,
+                content_hash          TEXT    NOT NULL,
+                is_solid              BOOLEAN DEFAULT FALSE,
+                is_pinned             BOOLEAN DEFAULT FALSE,
+                entry_count           INTEGER,
+                thumb_cache_size      INTEGER DEFAULT 0,
+                extracted_cache_size  INTEGER DEFAULT 0,
+                policy_override       TEXT,
+                last_accessed         TIMESTAMP,
+                created_at            TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+            INSERT INTO sources_new SELECT * FROM sources;
+            DROP TABLE sources;
+            ALTER TABLE sources_new RENAME TO sources;
+            CREATE INDEX IF NOT EXISTS idx_sources_migration
+                ON sources(identity_segment, size_hint);
+            COMMIT;
+            PRAGMA foreign_keys=ON;",
+        )
+        .map_err(|e| format!("Failed to widen sources.kind constraint: {}", e))?;
+        eprintln!("[mason-gallery] sources.kind constraint widened to include 'video'");
         Ok(())
     }
 
@@ -797,6 +856,73 @@ mod tests {
 
         let by_path = db.get_source_by_path("D:/packs/a.zip").unwrap().unwrap();
         assert_eq!(by_path.id, id);
+    }
+
+    #[test]
+    fn video_source_kind_accepted() {
+        let (db, _tmp) = new_db();
+        let id = db
+            .upsert_source(&UpsertSourceParams {
+                kind: "video",
+                origin_path: "/Movies/clip.mp4",
+                identity_segment: "clip.mp4",
+                size_hint: Some(9000),
+                content_hash: "vh1",
+                is_solid: false,
+                entry_count: Some(42),
+            })
+            .unwrap();
+        let rec = db.get_source_by_id(id).unwrap().unwrap();
+        assert_eq!(rec.kind, "video");
+        assert_eq!(rec.entry_count, Some(42));
+    }
+
+    /// A database created with the pre-video CHECK constraint must be widened
+    /// in place on reopen — existing rows survive and 'video' inserts succeed.
+    #[test]
+    fn legacy_kind_check_is_widened_on_open() {
+        let dir = tempdir().unwrap();
+        let db_path = dir.path().join("cache.db");
+        {
+            let conn = Connection::open(&db_path).unwrap();
+            conn.execute_batch(
+                "CREATE TABLE sources (
+                    id                    INTEGER PRIMARY KEY,
+                    kind                  TEXT    NOT NULL CHECK(kind IN ('archive','folder')),
+                    origin_path           TEXT    UNIQUE NOT NULL,
+                    identity_segment      TEXT    NOT NULL,
+                    size_hint             INTEGER,
+                    content_hash          TEXT    NOT NULL,
+                    is_solid              BOOLEAN DEFAULT FALSE,
+                    is_pinned             BOOLEAN DEFAULT FALSE,
+                    entry_count           INTEGER,
+                    thumb_cache_size      INTEGER DEFAULT 0,
+                    extracted_cache_size  INTEGER DEFAULT 0,
+                    policy_override       TEXT,
+                    last_accessed         TIMESTAMP,
+                    created_at            TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                );
+                INSERT INTO sources (kind, origin_path, identity_segment, content_hash)
+                    VALUES ('archive', 'D:/old.zip', 'old.zip', 'h');",
+            )
+            .unwrap();
+        }
+
+        let db = Database::new(dir.path()).unwrap();
+        // Pre-existing row survives the rebuild.
+        let old = db.get_source_by_path("D:/old.zip").unwrap().unwrap();
+        assert_eq!(old.kind, "archive");
+        // 'video' now passes the CHECK.
+        db.upsert_source(&UpsertSourceParams {
+            kind: "video",
+            origin_path: "/Movies/clip.mp4",
+            identity_segment: "clip.mp4",
+            size_hint: Some(1),
+            content_hash: "vh",
+            is_solid: false,
+            entry_count: None,
+        })
+        .unwrap();
     }
 
     #[test]

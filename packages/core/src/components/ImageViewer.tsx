@@ -22,8 +22,10 @@ import "yet-another-react-lightbox/styles.css";
 import "./ImageViewer.css";
 import { usePlatform } from "@/context/PlatformContext";
 import { useI18n } from "@/i18n";
+import { archivePathFromSource } from "@/lib/archiveUri";
 import { copyImageToClipboard, saveImageToFolder } from "@/lib/imageActions";
 import { makeShuffleComparator } from "@/lib/shuffle";
+import { videoPathFromSource } from "@/lib/videoUri";
 import { useAppStore } from "@/stores/appStore";
 import { useSettingsStore } from "@/stores/settingsStore";
 import { useViewerStore } from "@/stores/viewerStore";
@@ -119,6 +121,15 @@ export default function ImageViewer() {
     if (!platform.capabilities.canDeleteFiles) return;
     const img = images[currentIndex];
     if (!img) return;
+    // Entries living inside a container (archive entry, video keyframe) can't
+    // be trashed individually — guards the keyboard shortcut, which bypasses
+    // the context menu's own gating.
+    if (
+      archivePathFromSource(img.source) !== null ||
+      videoPathFromSource(img.source) !== null
+    ) {
+      return;
+    }
     try {
       await platform.deleteFile(img.source);
       removeImage(currentIndex);
@@ -191,10 +202,16 @@ export default function ImageViewer() {
       const img = images[currentIndex];
       if (!img) return;
       const items: ContextMenuEntry[] = [];
+      // Archive entries and video keyframes reveal their container file;
+      // deleting applies to loose files only (an entry inside an archive or a
+      // single keyframe can't be trashed).
+      const containerPath =
+        archivePathFromSource(img.source) ?? videoPathFromSource(img.source);
       if (platform.capabilities.canRevealFile) {
+        const target = containerPath ?? img.source;
         items.push({
           label: t.contextMenu.reveal,
-          action: () => platform.revealFile(img.source),
+          action: () => platform.revealFile(target),
         });
       }
       items.push({ label: t.contextMenu.copyImage, action: () => copyImage() });
@@ -208,7 +225,7 @@ export default function ImageViewer() {
           action: () => saveImageToFolder(img.source),
         });
       }
-      if (platform.capabilities.canDeleteFiles) {
+      if (containerPath === null && platform.capabilities.canDeleteFiles) {
         items.push(
           { separator: true },
           { label: t.contextMenu.delete, action: () => requestDelete() },

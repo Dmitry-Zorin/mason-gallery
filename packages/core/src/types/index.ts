@@ -34,6 +34,8 @@ export interface ScanParams {
   formats: string[];
   page_size: number;
   sort_method: SortMethod;
+  /** Inline-expand videos into keyframe entries (desktop, ffmpeg required). */
+  video_keyframes?: boolean;
 }
 
 export type SortMethod =

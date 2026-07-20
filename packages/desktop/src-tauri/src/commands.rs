@@ -56,6 +56,11 @@ pub struct ScanParams {
     pub formats: Vec<String>,
     pub page_size: usize,
     pub sort_method: String,
+    /// When true (and ffmpeg is available), video files are inline-expanded
+    /// into their keyframe entries. Off by default — a Movies folder must not
+    /// explode into thousands of tiles unless the user opted in.
+    #[serde(default)]
+    pub video_keyframes: bool,
 }
 
 fn get_image_dimensions(path: &Path) -> (Option<u32>, Option<u32>) {
@@ -70,6 +75,7 @@ struct FileEntry {
     relative_path: String,
     modified: Option<SystemTime>,
     is_archive: bool,
+    is_video: bool,
     /// Which input path this entry was discovered under — determines the folder
     /// source row to key the entry against.
     root_path: String,
@@ -121,6 +127,13 @@ fn scan_directory_blocking(app: AppHandle, params: ScanParams) -> Result<(), Str
         std::collections::HashMap<String, Vec<WThumbnail>>,
     > = std::collections::HashMap::new();
     for dir_path in &params.paths {
+        // Scan inputs can be files, not just directories (a video or archive
+        // opened/dropped directly). Those register their own source rows with
+        // the right kind during expansion — a folder row here would collide on
+        // origin_path and freeze the wrong kind (upsert never updates `kind`).
+        if !Path::new(dir_path).is_dir() {
+            continue;
+        }
         match source_svc.open_or_create_folder(dir_path, None) {
             Ok(rec) => {
                 let mut by_entry: std::collections::HashMap<String, Vec<WThumbnail>> =
@@ -152,6 +165,11 @@ fn scan_directory_blocking(app: AppHandle, params: ScanParams) -> Result<(), Str
         }
     }
 
+    // Videos join the scan only when the setting is on AND ffmpeg is present;
+    // otherwise they are ignored entirely (no entry, no placeholder).
+    let expand_videos = params.video_keyframes
+        && crate::services::video_service::video_support().is_some();
+
     // Collect all matching files
     let mut entries: Vec<FileEntry> = Vec::new();
 
@@ -173,7 +191,10 @@ fn scan_directory_blocking(app: AppHandle, params: ScanParams) -> Result<(), Str
                 .map(|e| e.to_lowercase())
                 .unwrap_or_default();
 
-            if formats.contains(&ext) || crate::archive::is_archive_extension(&ext) {
+            let is_archive = crate::archive::is_archive_extension(&ext);
+            let is_video =
+                expand_videos && crate::services::video_service::is_video_extension(&ext);
+            if formats.contains(&ext) || is_archive || is_video {
                 let modified = fs::metadata(entry.path()).and_then(|m| m.modified()).ok();
 
                 let relative_path = entry
@@ -187,7 +208,8 @@ fn scan_directory_blocking(app: AppHandle, params: ScanParams) -> Result<(), Str
                     path: entry.path().to_string_lossy().to_string(),
                     relative_path,
                     modified,
-                    is_archive: crate::archive::is_archive_extension(&ext),
+                    is_archive,
+                    is_video,
                     root_path: dir_path.clone(),
                 });
             }
@@ -206,7 +228,7 @@ fn scan_directory_blocking(app: AppHandle, params: ScanParams) -> Result<(), Str
     // Loose-file dimensions in parallel (archives are handled sequentially below).
     let loose_dims: std::collections::HashMap<String, (Option<u32>, Option<u32>)> = entries
         .par_iter()
-        .filter(|e| !e.is_archive)
+        .filter(|e| !e.is_archive && !e.is_video)
         .map(|e| (e.path.clone(), get_image_dimensions(Path::new(&e.path))))
         .collect();
 
@@ -255,6 +277,31 @@ fn scan_directory_blocking(app: AppHandle, params: ScanParams) -> Result<(), Str
                 }
                 MixedArchiveOutcome::Skipped(msg) => {
                     eprintln!("Skipping archive {}: {}", entry.path, msg);
+                }
+            }
+        } else if entry.is_video {
+            match crate::video_commands::expand_video_for_folder_scan(
+                &app,
+                &entry.path,
+                &entry.relative_path,
+            ) {
+                crate::video_commands::VideoExpandOutcome::Entries(video_imgs) => {
+                    for img in video_imgs {
+                        pending.push(img);
+                        if pending.len() >= params.page_size {
+                            total_emitted += pending.len();
+                            let _ = app.emit(
+                                "images:batch",
+                                ImageBatch {
+                                    images: std::mem::take(&mut pending),
+                                    done: false,
+                                },
+                            );
+                        }
+                    }
+                }
+                crate::video_commands::VideoExpandOutcome::Skipped(msg) => {
+                    eprintln!("Skipping video {}: {}", entry.path, msg);
                 }
             }
         } else {

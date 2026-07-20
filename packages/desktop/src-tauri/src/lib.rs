@@ -8,6 +8,7 @@ mod open_with;
 mod password;
 mod server;
 pub mod services;
+mod video_commands;
 
 use database::Database;
 use server::{AllowedRoots, SharedPolicy};
@@ -193,6 +194,7 @@ pub fn run() {
             archive_commands::startup_cache_cleanup,
             archive_commands::set_cache_policy,
             archive_commands::set_source_policy,
+            video_commands::check_video_support,
             open_with::open_with_ready,
         ])
         .build(tauri::generate_context!())

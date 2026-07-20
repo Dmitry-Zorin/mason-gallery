@@ -1,9 +1,11 @@
 //! "Open With" / drag-onto-icon support (macOS).
 //!
-//! When the app is launched on an image via Finder's "Open With" — or a folder
-//! is dropped on the Dock icon — macOS delivers the paths as an open-documents
-//! Apple Event, surfaced by Tauri as `RunEvent::Opened`. A file resolves to its
-//! parent directory; a folder is used as-is. The result is scanned in the grid.
+//! When the app is launched on an image or video via Finder's "Open With" — or
+//! a folder is dropped on the Dock icon — macOS delivers the paths as an
+//! open-documents Apple Event, surfaced by Tauri as `RunEvent::Opened`. An
+//! image resolves to its parent directory; a folder is used as-is; a video
+//! passes through as itself, to be expanded into its keyframes by the scan.
+//! The result is scanned in the grid.
 //!
 //! On a cold start that event arrives during AppKit's window/document
 //! restoration — *before* the `setup` hook has run and well before React has
@@ -56,13 +58,22 @@ pub fn handle_open_urls(app: &tauri::AppHandle, state: &OpenWith, urls: &[tauri:
         .iter()
         .filter_map(|u| u.to_file_path().ok())
         .filter_map(|p| {
-            // A folder opens itself; a file opens its containing folder.
-            let dir = if p.is_dir() {
+            // A folder opens itself; a video file also opens itself (the scan
+            // expands it into its keyframes); any other file opens its
+            // containing folder.
+            let is_video = p
+                .extension()
+                .and_then(|e| e.to_str())
+                .map(|e| {
+                    crate::services::video_service::is_video_extension(&e.to_lowercase())
+                })
+                .unwrap_or(false);
+            let target = if p.is_dir() || is_video {
                 p
             } else {
                 p.parent()?.to_path_buf()
             };
-            Some(dir.to_string_lossy().into_owned())
+            Some(target.to_string_lossy().into_owned())
         })
         .filter(|d| seen.insert(d.clone()))
         .collect();

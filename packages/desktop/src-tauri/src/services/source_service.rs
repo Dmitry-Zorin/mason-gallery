@@ -10,6 +10,7 @@ use std::time::UNIX_EPOCH;
 pub enum SourceKind {
     Archive,
     Folder,
+    Video,
 }
 
 impl SourceKind {
@@ -17,6 +18,7 @@ impl SourceKind {
         match self {
             SourceKind::Archive => "archive",
             SourceKind::Folder => "folder",
+            SourceKind::Video => "video",
         }
     }
 }
@@ -97,6 +99,31 @@ impl SourceService {
         Ok((rec, size as i64))
     }
 
+    /// Videos are file-backed like archives: identity by filename, content
+    /// hash over (path, size, mtime), `size_hint` for migration lookups.
+    pub fn open_or_create_video(
+        &self,
+        path: &str,
+        entry_count: Option<i64>,
+    ) -> Result<SourceRecord, String> {
+        let (size, mtime) = Self::archive_metadata(path)?;
+        let hash = compute_archive_hash(path, size, mtime);
+        let identity = Self::identity_segment(path);
+
+        let id = self.db.upsert_source(&UpsertSourceParams {
+            kind: "video",
+            origin_path: path,
+            identity_segment: &identity,
+            size_hint: Some(size as i64),
+            content_hash: &hash,
+            is_solid: false,
+            entry_count,
+        })?;
+        self.db
+            .get_source_by_id(id)?
+            .ok_or_else(|| "Failed to re-fetch video source".to_string())
+    }
+
     pub fn open_or_create_folder(
         &self,
         path: &str,
@@ -130,7 +157,7 @@ impl SourceService {
         }
 
         let identity = Self::identity_segment(new_path);
-        let size_hint = if matches!(kind, SourceKind::Archive) {
+        let size_hint = if matches!(kind, SourceKind::Archive | SourceKind::Video) {
             let (size, _) = Self::archive_metadata(new_path)?;
             Some(size as i64)
         } else {
@@ -179,11 +206,13 @@ impl SourceService {
             .get_source_by_id(source_id)?
             .ok_or_else(|| "Source not found".to_string())?;
 
-        let new_hash = if rec.kind == "archive" {
+        // Folders hash by path alone; archives and videos are file-backed and
+        // hash over (path, size, mtime).
+        let new_hash = if rec.kind == "folder" {
+            Self::folder_hash(new_path)
+        } else {
             let (size, mtime) = Self::archive_metadata(new_path)?;
             compute_archive_hash(new_path, size, mtime)
-        } else {
-            Self::folder_hash(new_path)
         };
         self.db.update_source_path(source_id, new_path, &new_hash)
     }

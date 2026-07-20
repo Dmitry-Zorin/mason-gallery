@@ -4,6 +4,7 @@ pub mod policy;
 pub mod source_service;
 pub mod thumbnail_queue;
 pub mod thumbnail_service;
+pub mod video_service;
 
 use dashmap::DashMap;
 use std::sync::Arc;

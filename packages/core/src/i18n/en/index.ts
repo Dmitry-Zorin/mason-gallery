@@ -55,6 +55,11 @@ const en: TranslationKeys = {
     saveFolderChoose: "Choose…",
     saveFolderNone: "Not set",
     saveFolderClear: "Clear",
+    videoKeyframes: "Expand videos into keyframes",
+    videoKeyframesHint:
+      "Show each video's keyframes (I-frames) in the grid when scanning folders",
+    videoKeyframesMissing:
+      "Requires ffmpeg — install it with: brew install ffmpeg",
   },
   viewer: {
     deleteConfirm: "Move this image to trash?",
