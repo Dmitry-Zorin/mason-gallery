@@ -62,7 +62,7 @@ export const tauriPlatformService: PlatformService = {
     // macOS shows the native menu + a button-less drag strip, so surface the
     // action buttons inline in the content bar there instead.
     hasTitlebarActions: !isMac,
-    canAutoUpdate: true,
+    canAutoUpdate: false,
     canDragDropFolders: true,
     canBrowseArchives: true,
     canUseVibrancy: isMac,

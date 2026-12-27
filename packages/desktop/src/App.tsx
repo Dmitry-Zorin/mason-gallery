@@ -2,7 +2,6 @@ import { PlatformContext, Shell } from "@mason-gallery/core";
 import { tauriPlatformService } from "./adapters/TauriPlatformService";
 import MacDragRegion from "./components/MacDragRegion";
 import Titlebar from "./components/Titlebar";
-import UpdateChecker from "./components/UpdateChecker";
 import { useNativeMenu } from "./lib/nativeMenu";
 import { useIsFullscreen } from "./lib/useIsFullscreen";
 import { useOpenWith } from "./lib/useOpenWith";
@@ -26,7 +25,7 @@ export default function App() {
     <PlatformContext.Provider value={tauriPlatformService}>
       <Shell
         titlebar={IS_MAC ? macTitlebar : <Titlebar />}
-        updateChecker={<UpdateChecker />}
+        updateChecker={null}
       />
     </PlatformContext.Provider>
   );
