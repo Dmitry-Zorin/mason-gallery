@@ -202,7 +202,7 @@ export interface PlatformService {
     onCount?: (total: number) => void,
   ): Promise<void>;
 
-  getImageUrl(source: string): string;
+  getImageUrl(source: string, viewerScanId?: number): string;
 
   /**
    * Show a native OS context menu at the current cursor position. Each entry

@@ -105,13 +105,16 @@ export const tauriPlatformService: PlatformService = {
     }
   },
 
-  getImageUrl(source: string): string {
+  getImageUrl(source: string, viewerScanId?: number): string {
     if (cachedServerPort === null) {
       throw new Error(
         "Image server port not initialized. Call scanImages first.",
       );
     }
-    return `http://localhost:${cachedServerPort}/image?path=${encodeURIComponent(source)}&t=${cachedServerToken}`;
+    // WebKit can reuse the grid's lower-detail decode in the lightbox.
+    // Isolate viewer requests per scan so Reload also gets a fresh decode.
+    const url = `http://localhost:${cachedServerPort}/image?path=${encodeURIComponent(source)}&t=${cachedServerToken}`;
+    return viewerScanId === undefined ? url : `${url}&viewer=${viewerScanId}`;
   },
 
   getThumbUrl(thumbId: string): string {

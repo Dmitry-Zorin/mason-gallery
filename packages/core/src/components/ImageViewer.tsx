@@ -42,6 +42,7 @@ export default function ImageViewer() {
   const platform = usePlatform();
   const t = useI18n();
   const images = useViewerStore((s) => s.images);
+  const scanId = useViewerStore((s) => s.scanId);
   const currentIndex = useViewerStore((s) => s.currentIndex);
   const isViewerOpen = useViewerStore((s) => s.isViewerOpen);
   const closeViewer = useViewerStore((s) => s.closeViewer);
@@ -84,11 +85,11 @@ export default function ImageViewer() {
   const slides = useMemo(
     () =>
       filtered.map(({ img }) => ({
-        src: platform.getImageUrl(img.source),
+        src: platform.getImageUrl(img.source, scanId),
         width: img.width ?? undefined,
         height: img.height ?? undefined,
       })),
-    [filtered, platform],
+    [filtered, platform, scanId],
   );
 
   const viewIndex = useMemo(() => {

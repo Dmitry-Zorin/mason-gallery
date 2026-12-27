@@ -44,3 +44,37 @@ it("keeps count updates active throughout video expansion and cleans up after fa
   expect(counts).toEqual([1, 1062]);
   expect(handlers.size).toBe(0);
 });
+
+it("isolates full-screen originals from the grid while keeping viewer URLs stable", async () => {
+  const { tauriPlatformService: platform } = await import(
+    "./TauriPlatformService"
+  );
+  invokeMock.mockImplementation(async (command) =>
+    command === "get_image_server_port"
+      ? { port: 1234, token: "fixture" }
+      : undefined,
+  );
+  await platform.scanImages(
+    {
+      paths: ["/photos"],
+      formats: ["jpg"],
+      page_size: 50,
+      sort_method: "name-asc",
+      video_keyframes: false,
+    },
+    () => {},
+    () => {},
+  );
+  const source = "/photos/a & b#1.jpg";
+  const grid = platform.getImageUrl(source);
+  const viewer = platform.getImageUrl(source, 0);
+  expect(viewer).not.toBe(grid);
+  expect(platform.getImageUrl(source, 1)).not.toBe(viewer);
+  expect(platform.getImageUrl(source, 0)).toBe(viewer);
+  for (const url of [grid, viewer]) {
+    const parsed = new URL(url);
+    expect(parsed.pathname).toBe("/image");
+    expect(parsed.searchParams.get("path")).toBe(source);
+    expect(parsed.searchParams.get("t")).toBe("fixture");
+  }
+});
