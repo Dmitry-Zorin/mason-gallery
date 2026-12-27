@@ -17,13 +17,13 @@ import { useEffect } from "react";
 export function useOpenWith(): void {
   useEffect(() => {
     const unlistenPromise = listen<string[]>("open-paths", (event) => {
-      if (event.payload.length > 0) startScan(event.payload);
+      if (event.payload.length > 0) startScan(event.payload, false, true);
     });
 
     unlistenPromise
       .then(() => invoke<string[]>("open_with_ready"))
       .then((pending) => {
-        if (pending.length > 0) startScan(pending);
+        if (pending.length > 0) startScan(pending, false, true);
       })
       .catch((err) => console.error("open-with init failed:", err));
 

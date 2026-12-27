@@ -25,11 +25,8 @@ export default function BehaviorSection() {
   const setVibrancy = useSettingsStore((s) => s.setVibrancy);
   const saveFolder = useSettingsStore((s) => s.saveFolder);
   const setSaveFolder = useSettingsStore((s) => s.setSaveFolder);
-  const videoKeyframes = useSettingsStore((s) => s.videoKeyframes);
-  const setVideoKeyframes = useSettingsStore((s) => s.setVideoKeyframes);
 
-  // null = probe pending; the toggle is disabled (with an install hint) when
-  // ffmpeg isn't found, since the backend would skip videos anyway.
+  // Probe tool availability for the explicit-video opening hint.
   const [ffmpegAvailable, setFfmpegAvailable] = useState<boolean | null>(null);
   const canScanVideos = platform.capabilities.canScanVideos;
   useEffect(() => {
@@ -97,29 +94,15 @@ export default function BehaviorSection() {
         />
       )}
 
-      {/* Video keyframes — inline-expand videos into their I-frames during
-          folder scans (desktop only; needs ffmpeg on the machine). */}
+      {/* Videos are opened explicitly through the native file context menu. */}
       {canScanVideos && (
         <Box sx={{ mb: 2 }}>
-          <FormControlLabel
-            control={
-              <Switch
-                checked={videoKeyframes === "on"}
-                disabled={ffmpegAvailable === false}
-                onChange={(e) =>
-                  setVideoKeyframes(e.target.checked ? "on" : "off")
-                }
-              />
-            }
-            label={t.settings.videoKeyframes}
-          />
           <Typography
             variant="caption"
             display="block"
             color={
               ffmpegAvailable === false ? "warning.main" : "text.secondary"
             }
-            sx={{ ml: 4 }}
           >
             {ffmpegAvailable === false
               ? t.settings.videoKeyframesMissing

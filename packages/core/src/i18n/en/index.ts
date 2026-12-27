@@ -57,7 +57,7 @@ const en: TranslationKeys = {
     saveFolderClear: "Clear",
     videoKeyframes: "Expand videos into keyframes",
     videoKeyframesHint:
-      "Show each video's keyframes (I-frames) in the grid when scanning folders",
+      "Open a video with Finder → Open With → MasonGallery to view its keyframes. Folder scans ignore videos.",
     videoKeyframesMissing:
       "Requires ffmpeg — install it with: brew install ffmpeg",
   },

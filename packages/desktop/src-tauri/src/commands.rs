@@ -56,9 +56,8 @@ pub struct ScanParams {
     pub formats: Vec<String>,
     pub page_size: usize,
     pub sort_method: String,
-    /// When true (and ffmpeg is available), video files are inline-expanded
-    /// into their keyframe entries. Off by default — a Movies folder must not
-    /// explode into thousands of tiles unless the user opted in.
+    /// When true (and ffmpeg is available), explicitly opened video files
+    /// extract into Pictures/Thumbnails and open as images. Folder scans ignore videos.
     #[serde(default)]
     pub video_keyframes: bool,
 }
@@ -75,7 +74,6 @@ struct FileEntry {
     relative_path: String,
     modified: Option<SystemTime>,
     is_archive: bool,
-    is_video: bool,
     /// Which input path this entry was discovered under — determines the folder
     /// source row to key the entry against.
     root_path: String,
@@ -92,7 +90,34 @@ pub async fn scan_directory(app: AppHandle, params: ScanParams) -> Result<(), St
         .map_err(|e| format!("scan task panicked: {}", e))?
 }
 
-fn scan_directory_blocking(app: AppHandle, params: ScanParams) -> Result<(), String> {
+fn scan_directory_blocking(app: AppHandle, mut params: ScanParams) -> Result<(), String> {
+    // Finder-opened videos follow the user's Extract Keyframes → Open Folder
+    // flow. Only explicit file roots qualify; directory scans ignore videos.
+    if params.video_keyframes {
+        let output_root = app
+            .path()
+            .home_dir()
+            .map_err(|e| e.to_string())?
+            .join("Pictures")
+            .join("Thumbnails");
+        let mut opened_video = false;
+        for path in &mut params.paths {
+            let input = Path::new(path);
+            let is_video = input.is_file()
+                && input.extension().and_then(|e| e.to_str()).is_some_and(|e| {
+                    crate::services::video_service::is_video_extension(&e.to_lowercase())
+                });
+            if is_video {
+                opened_video = true;
+                *path = crate::services::video_service::prepare_video_folder(input, &output_root)?
+                    .to_string_lossy()
+                    .into_owned();
+            }
+        }
+        if opened_video {
+            params.formats.push("jpg".to_string());
+        }
+    }
     // Register scanned directories with the image server's allowed roots
     let server_state = app.state::<ServerState>();
     {
@@ -165,11 +190,6 @@ fn scan_directory_blocking(app: AppHandle, params: ScanParams) -> Result<(), Str
         }
     }
 
-    // Videos join the scan only when the setting is on AND ffmpeg is present;
-    // otherwise they are ignored entirely (no entry, no placeholder).
-    let expand_videos = params.video_keyframes
-        && crate::services::video_service::video_support().is_some();
-
     // Collect all matching files
     let mut entries: Vec<FileEntry> = Vec::new();
 
@@ -192,9 +212,7 @@ fn scan_directory_blocking(app: AppHandle, params: ScanParams) -> Result<(), Str
                 .unwrap_or_default();
 
             let is_archive = crate::archive::is_archive_extension(&ext);
-            let is_video =
-                expand_videos && crate::services::video_service::is_video_extension(&ext);
-            if formats.contains(&ext) || is_archive || is_video {
+            if formats.contains(&ext) || is_archive {
                 let modified = fs::metadata(entry.path()).and_then(|m| m.modified()).ok();
 
                 let relative_path = entry
@@ -209,7 +227,6 @@ fn scan_directory_blocking(app: AppHandle, params: ScanParams) -> Result<(), Str
                     relative_path,
                     modified,
                     is_archive,
-                    is_video,
                     root_path: dir_path.clone(),
                 });
             }
@@ -228,7 +245,7 @@ fn scan_directory_blocking(app: AppHandle, params: ScanParams) -> Result<(), Str
     // Loose-file dimensions in parallel (archives are handled sequentially below).
     let loose_dims: std::collections::HashMap<String, (Option<u32>, Option<u32>)> = entries
         .par_iter()
-        .filter(|e| !e.is_archive && !e.is_video)
+        .filter(|e| !e.is_archive)
         .map(|e| (e.path.clone(), get_image_dimensions(Path::new(&e.path))))
         .collect();
 
@@ -277,31 +294,6 @@ fn scan_directory_blocking(app: AppHandle, params: ScanParams) -> Result<(), Str
                 }
                 MixedArchiveOutcome::Skipped(msg) => {
                     eprintln!("Skipping archive {}: {}", entry.path, msg);
-                }
-            }
-        } else if entry.is_video {
-            match crate::video_commands::expand_video_for_folder_scan(
-                &app,
-                &entry.path,
-                &entry.relative_path,
-            ) {
-                crate::video_commands::VideoExpandOutcome::Entries(video_imgs) => {
-                    for img in video_imgs {
-                        pending.push(img);
-                        if pending.len() >= params.page_size {
-                            total_emitted += pending.len();
-                            let _ = app.emit(
-                                "images:batch",
-                                ImageBatch {
-                                    images: std::mem::take(&mut pending),
-                                    done: false,
-                                },
-                            );
-                        }
-                    }
-                }
-                crate::video_commands::VideoExpandOutcome::Skipped(msg) => {
-                    eprintln!("Skipping video {}: {}", entry.path, msg);
                 }
             }
         } else {
@@ -488,8 +480,7 @@ pub async fn save_image_to_folder(
     // resolve to JPEGs, so they get `<video-stem>-<pts>.jpg` — the raw URI
     // basename would be garbage like `clip.mp4?ts=123`.
     let file_name = if let Some(rest) = source.strip_prefix("video:///") {
-        let (video_path, pts) =
-            crate::services::video_service::parse_video_uri_rest(rest)?;
+        let (video_path, pts) = crate::services::video_service::parse_video_uri_rest(rest)?;
         let stem = Path::new(&video_path)
             .file_stem()
             .map(|s| s.to_string_lossy().to_string())
@@ -502,7 +493,10 @@ pub async fn save_image_to_folder(
                 .map(|(_, entry)| entry)
                 .unwrap_or(rest)
                 .to_string(),
-            None => source.strip_prefix("file://").unwrap_or(&source).to_string(),
+            None => source
+                .strip_prefix("file://")
+                .unwrap_or(&source)
+                .to_string(),
         };
         Path::new(&name_source)
             .file_name()

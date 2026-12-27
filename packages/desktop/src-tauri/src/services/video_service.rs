@@ -58,9 +58,7 @@ fn find_binary(name: &str) -> Option<PathBuf> {
         .unwrap_or_default();
     dirs.push(PathBuf::from("/opt/homebrew/bin"));
     dirs.push(PathBuf::from("/usr/local/bin"));
-    dirs.into_iter()
-        .map(|d| d.join(name))
-        .find(|p| p.is_file())
+    dirs.into_iter().map(|d| d.join(name)).find(|p| p.is_file())
 }
 
 #[derive(Debug, Clone)]
@@ -216,6 +214,71 @@ pub fn parse_video_uri_rest(rest: &str) -> Result<(String, i64), String> {
     Ok((path.to_string(), pts))
 }
 
+/// Use the same visible output directory as the Finder Extract Keyframes command.
+pub fn prepare_video_folder(video_path: &Path, output_root: &Path) -> Result<PathBuf, String> {
+    prepare_video_folder_with(video_path, output_root, extract_keyframes_to_dir)
+}
+
+fn prepare_video_folder_with(
+    video_path: &Path,
+    output_root: &Path,
+    extract: impl FnOnce(&Path, &Path) -> Result<Vec<PathBuf>, String>,
+) -> Result<PathBuf, String> {
+    // Native open events can race; serialize preparation so a second open
+    // reuses the completed folder instead of launching another FFmpeg pass.
+    static PREPARE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _guard = PREPARE.lock().map_err(|e| e.to_string())?;
+    let stem = video_path.file_stem().ok_or("Video filename is missing")?;
+    let folder = output_root.join(stem);
+    if folder.is_symlink() {
+        return Err("Keyframe output folder must not be a symlink".to_string());
+    }
+    if folder.is_dir() {
+        let mut entries = std::fs::read_dir(&folder).map_err(|e| e.to_string())?;
+        if entries.any(|entry| {
+            entry.ok().is_some_and(|e| {
+                let path = e.path();
+                path.is_file()
+                    && path
+                        .extension()
+                        .is_some_and(|ext| ext.eq_ignore_ascii_case("jpg"))
+            })
+        }) {
+            // Match the existing Extract Keyframes command, including folders
+            // it already produced. The user owns deletion/re-extraction.
+            return Ok(folder);
+        }
+        if std::fs::read_dir(&folder)
+            .map_err(|e| e.to_string())?
+            .next()
+            .is_some()
+        {
+            return Err(format!(
+                "Output folder contains other files: {}",
+                folder.display()
+            ));
+        }
+    } else if folder.exists() {
+        return Err(format!("Output path is not a folder: {}", folder.display()));
+    }
+    std::fs::create_dir_all(output_root).map_err(|e| e.to_string())?;
+    // Publish only a successful extraction. Failure drops the staging folder,
+    // so an interrupted run cannot be mistaken for complete output on retry.
+    let staging = tempfile::Builder::new()
+        .prefix(".mason-keyframes-")
+        .tempdir_in(output_root)
+        .map_err(|e| e.to_string())?;
+    let frames = extract(video_path, staging.path())?;
+    if frames.is_empty() {
+        return Err("No keyframes were extracted".to_string());
+    }
+    if folder.exists() {
+        std::fs::remove_dir(&folder).map_err(|e| e.to_string())?; // Empty only.
+    }
+    std::fs::rename(staging.path(), &folder).map_err(|e| e.to_string())?;
+    Ok(folder)
+}
+
 /// Extract every keyframe of `video_path` into `out_dir` in a single
 /// streaming decode pass (`-skip_frame nokey` + passthrough timing — one
 /// `ffmpeg` invocation per video, no per-frame seeks). Returns the produced
@@ -226,13 +289,9 @@ pub fn parse_video_uri_rest(rest: &str) -> Result<(String, i64), String> {
 /// the probe's keyframe list by order instead (decode order == ascending pts;
 /// `-map 0:v:0` pins the same stream the probe listed). Callers must verify
 /// the counts line up.
-pub fn extract_keyframes_to_dir(
-    video_path: &Path,
-    out_dir: &Path,
-) -> Result<Vec<PathBuf>, String> {
+pub fn extract_keyframes_to_dir(video_path: &Path, out_dir: &Path) -> Result<Vec<PathBuf>, String> {
     let support = video_support().ok_or_else(|| "ffmpeg not available".to_string())?;
-    std::fs::create_dir_all(out_dir)
-        .map_err(|e| format!("Failed to create frames dir: {}", e))?;
+    std::fs::create_dir_all(out_dir).map_err(|e| format!("Failed to create frames dir: {}", e))?;
 
     let out = Command::new(&support.ffmpeg)
         .args([
@@ -295,7 +354,15 @@ pub fn extract_single_frame(
     let seek = pts_to_seek_seconds(pts, time_base);
 
     let out = Command::new(&support.ffmpeg)
-        .args(["-hide_banner", "-loglevel", "error", "-y", "-ss", &seek, "-i"])
+        .args([
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-y",
+            "-ss",
+            &seek,
+            "-i",
+        ])
         .arg(video_path)
         .args(["-frames:v", "1", "-q:v", "2", "-f", "image2"])
         .arg(out_path)
@@ -460,6 +527,62 @@ mod tests {
         assert!(std::fs::metadata(&single).unwrap().len() > 0);
 
         assert_eq!(probe_time_base(&clip).unwrap(), probe.time_base);
+
+        let visible = prepare_video_folder(&clip, &dir.path().join("Thumbnails")).unwrap();
+        let files: Vec<_> = std::fs::read_dir(&visible)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .collect();
+        assert_eq!(files.len(), 10);
+        assert!(files.iter().all(|p| p.extension().unwrap() == "jpg"));
+        assert_eq!(
+            prepare_video_folder(&clip, &dir.path().join("Thumbnails")).unwrap(),
+            visible
+        );
+    }
+
+    #[test]
+    fn visible_folder_reuses_manual_extraction_without_running_ffmpeg() {
+        let root = tempfile::tempdir().unwrap();
+        let output = root.path().join("clip");
+        std::fs::create_dir(&output).unwrap();
+        std::fs::write(output.join("clip-000000.jpg"), b"existing JPEG").unwrap();
+        let folder =
+            prepare_video_folder_with(Path::new("/movies/clip.mp4"), root.path(), |_, _| {
+                panic!("existing manual extraction must be reused")
+            })
+            .unwrap();
+        assert_eq!(folder, output);
+    }
+
+    #[test]
+    fn visible_folder_extracts_once_and_regenerates_after_user_deletes_it() {
+        let root = tempfile::tempdir().unwrap();
+        let video = Path::new("/movies/clip.mp4");
+        let extract = |_: &Path, dir: &Path| {
+            let frame = dir.join("0.jpg");
+            std::fs::write(&frame, b"generated JPEG").unwrap();
+            Ok(vec![frame])
+        };
+        let folder = prepare_video_folder_with(video, root.path(), extract).unwrap();
+        assert_eq!(folder, root.path().join("clip"));
+        assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 1);
+        prepare_video_folder_with(video, root.path(), |_, _| panic!("must reuse")).unwrap();
+        std::fs::remove_dir_all(&folder).unwrap();
+        prepare_video_folder_with(video, root.path(), extract).unwrap();
+        assert!(folder.join("0.jpg").exists());
+    }
+
+    #[test]
+    fn failed_extraction_does_not_leave_a_reusable_partial_folder() {
+        let root = tempfile::tempdir().unwrap();
+        let result =
+            prepare_video_folder_with(Path::new("/movies/clip.mp4"), root.path(), |_, dir| {
+                std::fs::write(dir.join("0.jpg"), b"partial").unwrap();
+                Err("decoder failed".to_string())
+            });
+        assert!(result.unwrap_err().contains("decoder failed"));
+        assert_eq!(std::fs::read_dir(root.path()).unwrap().count(), 0);
     }
 
     #[test]

@@ -61,10 +61,47 @@ describe("scanActions module surface", () => {
 });
 
 describe("reload semantics", () => {
+  it("ignores videos in folders even with the legacy setting enabled", async () => {
+    const scanImages = vi.fn<PlatformService["scanImages"]>(async () => {});
+    const platform = platformStub(scanImages);
+    platform.capabilities.canScanVideos = true;
+    setPlatform(platform);
+    useSettingsStore.setState({ videoKeyframes: "on" });
+    const { startScan } = await import("@/lib/scanActions");
+    await startScan(["/photos"]);
+    expect(scanImages.mock.calls[0]?.[0].video_keyframes).toBe(false);
+  });
+
+  it("expands Finder-opened video files and preserves that choice on refresh", async () => {
+    const scanImages = vi.fn<PlatformService["scanImages"]>(async () => {});
+    const platform = platformStub(scanImages);
+    platform.capabilities.canScanVideos = true;
+    setPlatform(platform);
+    useSettingsStore.setState({ videoKeyframes: "off" });
+    const { startScan, refresh } = await import("@/lib/scanActions");
+    await startScan(["/movies/clip.mp4"], false, true);
+    await refresh();
+    expect(
+      scanImages.mock.calls.map((call) => call[0].video_keyframes),
+    ).toEqual([true, true]);
+    await startScan(["/movies"], false, true);
+    expect(scanImages.mock.calls[2]?.[0].video_keyframes).toBe(false);
+  });
+
+  it("does not expand a video supplied through ordinary scan or drop paths", async () => {
+    const scanImages = vi.fn<PlatformService["scanImages"]>(async () => {});
+    const platform = platformStub(scanImages);
+    platform.capabilities.canScanVideos = true;
+    setPlatform(platform);
+    const { startScan } = await import("@/lib/scanActions");
+    await startScan(["/movies/clip.mp4"]);
+    expect(scanImages.mock.calls[0]?.[0].video_keyframes).toBe(false);
+  });
+
   it("uses a full rescan for toolbar refresh actions", async () => {
     const scanImages = vi.fn(
       async (
-        params: ScanParams,
+        _params: ScanParams,
         onBatch: (batch: ImageBatch) => void,
         onComplete: () => void,
         onCount?: (total: number) => void,

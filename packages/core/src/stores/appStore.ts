@@ -2,6 +2,7 @@ import { create } from "zustand";
 
 interface AppState {
   folders: string[];
+  videoFilesExplicitlyOpened: boolean;
   isSettingsOpen: boolean;
   isSidebarOpen: boolean;
   directoryTree: string[];
@@ -38,6 +39,7 @@ interface AppState {
 
 export const useAppStore = create<AppState>((set) => ({
   folders: [],
+  videoFilesExplicitlyOpened: false,
   isSettingsOpen: false,
   isSidebarOpen: false,
   directoryTree: [],
@@ -84,6 +86,7 @@ export const useAppStore = create<AppState>((set) => ({
   reset: () =>
     set({
       folders: [],
+      videoFilesExplicitlyOpened: false,
       isSettingsOpen: false,
       isSidebarOpen: false,
       directoryTree: [],

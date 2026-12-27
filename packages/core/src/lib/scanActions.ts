@@ -22,7 +22,11 @@ function computeBatchFolderCounts(
   return counts;
 }
 
-export async function startScan(paths: string[], isRescan = false) {
+export async function startScan(
+  paths: string[],
+  isRescan = false,
+  allowVideoFiles = false,
+) {
   const { resetAndScan, setScanning, appendImages, setTotalCount } =
     useViewerStore.getState();
   const appState = useAppStore.getState();
@@ -32,8 +36,7 @@ export async function startScan(paths: string[], isRescan = false) {
     setDirectoryTree,
     updateFolderCounts,
   } = appState;
-  const { formats, sortMethod, pageSize, videoKeyframes } =
-    useSettingsStore.getState();
+  const { formats, sortMethod, pageSize } = useSettingsStore.getState();
 
   resetAndScan();
 
@@ -49,12 +52,12 @@ export async function startScan(paths: string[], isRescan = false) {
     resetDirectoryState();
   }
   setFolders(paths);
+  useAppStore.setState({ videoFilesExplicitlyOpened: allowVideoFiles });
 
   const platform = getPlatform();
 
-  // Explicitly opening a video file ("Open With", drag-dropping the file
-  // itself) means "show its keyframes" — expand it even when the folder-scan
-  // setting is off. The setting only gates videos *discovered* inside folders.
+  // Only the native Open With path opts into video files. Folder discovery
+  // never expands videos, regardless of the legacy persisted preference.
   const params: ScanParams = {
     paths,
     formats,
@@ -62,7 +65,8 @@ export async function startScan(paths: string[], isRescan = false) {
     sort_method: sortMethod,
     video_keyframes:
       platform.capabilities.canScanVideos &&
-      (videoKeyframes === "on" || paths.some(isVideoFilePath)),
+      allowVideoFiles &&
+      paths.some(isVideoFilePath),
   };
 
   // Fetch directory tree in parallel with image scan
@@ -105,9 +109,9 @@ export async function openFolderAndScan() {
 }
 
 export async function refresh() {
-  const { folders } = useAppStore.getState();
+  const { folders, videoFilesExplicitlyOpened } = useAppStore.getState();
   if (folders.length > 0) {
-    await startScan(folders, true);
+    await startScan(folders, true, videoFilesExplicitlyOpened);
   }
 }
 

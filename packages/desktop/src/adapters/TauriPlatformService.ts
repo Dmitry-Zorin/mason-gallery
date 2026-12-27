@@ -83,7 +83,6 @@ export const tauriPlatformService: PlatformService = {
         "images:count",
         (event) => {
           onCount(event.payload.total);
-          unlistenCount?.();
         },
       );
     }
@@ -95,11 +94,15 @@ export const tauriPlatformService: PlatformService = {
       }
       if (batch.done) {
         onComplete();
-        unlisten();
       }
     });
 
-    await invoke("scan_directory", { params });
+    try {
+      await invoke("scan_directory", { params });
+    } finally {
+      unlisten();
+      unlistenCount?.();
+    }
   },
 
   getImageUrl(source: string): string {
